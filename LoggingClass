@@ -1,0 +1,189 @@
+import java.io.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Random;
+
+public class Logging {
+
+    // Настройки логирования
+    private static final String LOG_DIR = "logs";
+    private static final String LOG_FILE = LOG_DIR + "/application.log";
+    private static final boolean LOG_TO_CONSOLE = true;
+    private static final boolean LOG_TO_FILE = true;
+
+    // Уровни логирования
+    public enum LogLevel {
+        INFO, WARNING, ERROR, DEBUG, SUCCESS
+    }
+
+    private static LogLevel currentLogLevel = LogLevel.INFO;
+
+    public static void main(String[] args) {
+        // Создаём директорию для логов, если её нет
+        new File(LOG_DIR).mkdirs();
+
+        log(LogLevel.INFO, "=== ЗАПУСК ПРОГРАММЫ ===");
+        log(LogLevel.INFO, "Максимальное количество символов: 1_000_000");
+
+        long startTime = System.currentTimeMillis();
+
+        try {
+            int maxSymbols = (int) Math.pow(10, 6);
+            Random rand = new Random();
+            char[] allowedChars = {'X', 'Y', 'Z'};
+            String fileName = "output.txt";
+
+            log(LogLevel.DEBUG, String.format("Параметры: maxSymbols=%d, chars=%s, file=%s",
+                    maxSymbols, new String(allowedChars), fileName));
+
+            generateFile(maxSymbols, rand, allowedChars, fileName);
+            analyzeFile(maxSymbols, allowedChars, fileName);
+
+            long elapsed = System.currentTimeMillis() - startTime;
+            log(LogLevel.SUCCESS, "Программа завершена за " + elapsed + " мс");
+
+        } catch (Exception e) {
+            log(LogLevel.ERROR, "Неожиданная ошибка: " + e.getMessage());
+            e.printStackTrace();
+        }
+
+        log(LogLevel.INFO, "=== ЗАВЕРШЕНИЕ ПРОГРАММЫ ===");
+    }
+
+    // Основной метод логирования
+    private static void log(LogLevel level, String message) {
+        String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS"));
+        String logMessage = String.format("[%s] [%-7s] %s", timestamp, level, message);
+
+        if (LOG_TO_CONSOLE) {
+            if (level == LogLevel.ERROR) {
+                System.err.println(logMessage);
+            } else {
+                System.out.println(logMessage);
+            }
+        }
+
+        if (LOG_TO_FILE) {
+            try (FileWriter fw = new FileWriter(LOG_FILE, true);
+                 BufferedWriter bw = new BufferedWriter(fw);
+                 PrintWriter pw = new PrintWriter(bw)) {
+                pw.println(logMessage);
+            } catch (IOException e) {
+                System.err.println("Не удалось записать в лог-файл: " + e.getMessage());
+            }
+        }
+    }
+
+    // Упрощённые обёртки
+    private static void info(String msg) { log(LogLevel.INFO, msg); }
+    private static void warn(String msg) { log(LogLevel.WARNING, msg); }
+    private static void err(String msg) { log(LogLevel.ERROR, msg); }
+    private static void debug(String msg) { if (currentLogLevel == LogLevel.DEBUG) log(LogLevel.DEBUG, msg); }
+    private static void success(String msg) { log(LogLevel.SUCCESS, msg); }
+
+    // Генерация файла
+    public static void generateFile(int totalSymbols, Random rng, char[] chars, String filename) {
+        info("Начало генерации файла: " + filename);
+        long start = System.currentTimeMillis();
+
+        String fullPath = filename; // теперь файл создаётся в текущей рабочей директории
+        debug("Полный путь: " + new File(fullPath).getAbsolutePath());
+
+        try (FileWriter writer = new FileWriter(fullPath)) {
+            // Записываем исходный набор символов
+            writer.write(chars);
+            debug("Записаны начальные символы: " + new String(chars));
+
+            int written = 0;
+            for (int i = 0; i < totalSymbols; i++) {
+                char nextChar = chars[rng.nextInt(chars.length)];
+                writer.write(nextChar);
+                written++;
+
+                if (i % 100_000 == 0 && i > 0) {
+                    debug(String.format("Прогресс: %d / %d символов (%.1f%%)",
+                            i, totalSymbols, (i * 100.0 / totalSymbols)));
+                }
+            }
+
+            long elapsed = System.currentTimeMillis() - start;
+            success("Файл '" + filename + "' успешно создан!");
+            info("Размер: " + totalSymbols + " символов");
+            info("Время записи: " + elapsed + " мс");
+
+        } catch (IOException e) {
+            err("Ошибка при создании файла: " + e.getMessage());
+            debug("Детали: " + e.toString());
+        }
+
+        info("Генерация файла завершена");
+    }
+
+    // Анализ файла: поиск максимальной длины последовательности с разными соседними символами
+    public static void analyzeFile(int totalSymbols, char[] chars, String filename) {
+        info("Начало анализа файла: " + filename);
+        long start = System.currentTimeMillis();
+
+        String fullPath = filename;
+        debug("Путь: " + new File(fullPath).getAbsolutePath());
+
+        try (FileReader reader = new FileReader(fullPath)) {
+            int prevChar;
+            int currentChar;
+            int currentLen = 1;
+            int maxLen = 0;
+            int iterationCount = 0;
+
+            // Пропускаем начальные символы (первые chars.length)
+            for (int i = 0; i < chars.length; i++) {
+                reader.read();
+            }
+
+            prevChar = reader.read(); // первый реальный символ данных
+            if (prevChar != -1) {
+                maxLen = 1;
+                debug("Инициализация: первый символ прочитан, maxLen = 1");
+            }
+
+            while ((currentChar = reader.read()) != -1) {
+                iterationCount++;
+
+                if (currentChar != prevChar) {
+                    currentLen++;
+                    if (iterationCount % 100_000 == 0 && currentLogLevel == LogLevel.DEBUG) {
+                        debug(String.format("Шаг %d: символы разные, текущая длина = %d, макс = %d",
+                                iterationCount, currentLen, maxLen));
+                    }
+                } else {
+                    if (currentLen > maxLen) {
+                        maxLen = currentLen;
+                        info("Новая максимальная длина: " + maxLen + " (все соседние символы различны)");
+                    }
+                    currentLen = 1;
+                    debug("Встретились два одинаковых символа подряд, длина сброшена в 1");
+                }
+                prevChar = currentChar;
+            }
+
+            // Финальная проверка (на случай, если максимальная последовательность в конце)
+            if (currentLen > maxLen) {
+                maxLen = currentLen;
+                info("Финальное обновление максимума: " + maxLen);
+            }
+
+            long elapsed = System.currentTimeMillis() - start;
+            success("Максимальная длина последовательности с разными соседними символами: " + maxLen);
+            info("Обработано итераций: " + iterationCount);
+            info("Время анализа: " + elapsed + " мс");
+
+        } catch (FileNotFoundException e) {
+            err("Файл не найден: " + fullPath);
+            err("Проверьте, что файл '" + filename + "' существует в текущей директории.");
+        } catch (IOException e) {
+            err("Ошибка при чтении файла: " + e.getMessage());
+            debug("Детали: " + e.toString());
+        }
+
+        info("Анализ файла завершён");
+    }
+}
